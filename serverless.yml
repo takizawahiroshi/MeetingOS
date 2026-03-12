@@ -1,0 +1,87 @@
+# serverless.yml
+# AWS Lambda デプロイ設定
+
+service: meetingos-server
+
+provider:
+  name: aws
+  runtime: nodejs18.x
+  region: us-east-1
+  timeout: 900  # 15分（最大）
+  memorySize: 3008  # メモリ最大（並列処理用）
+  
+  environment:
+    OPENAI_API_KEY: ${env:OPENAI_API_KEY}
+    CLAUDE_API_KEY: ${env:CLAUDE_API_KEY}
+    GOOGLE_SERVICE_ACCOUNT: ${env:GOOGLE_SERVICE_ACCOUNT}
+    DYNAMODB_TABLE: ${self:custom.tableName}
+  
+  iamRoleStatements:
+    - Effect: Allow
+      Action:
+        - dynamodb:Query
+        - dynamodb:Scan
+        - dynamodb:GetItem
+        - dynamodb:PutItem
+        - dynamodb:UpdateItem
+      Resource: "arn:aws:dynamodb:${self:provider.region}:*:table/${self:custom.tableName}"
+    - Effect: Allow
+      Action:
+        - ses:SendEmail
+      Resource: "*"
+    - Effect: Allow
+      Action:
+        - lambda:InvokeFunction
+      Resource: "*"
+
+custom:
+  tableName: MeetingOS_Jobs
+
+functions:
+  createJob:
+    handler: server-aws-lambda.createJob
+    events:
+      - http:
+          path: /api/jobs
+          method: post
+          cors: true
+  
+  processJob:
+    handler: server-aws-lambda.processJob
+    timeout: 900
+    memorySize: 3008
+    layers:
+      - arn:aws:lambda:us-east-1:123456789012:layer:ffmpeg:1  # FFmpegレイヤー
+  
+  listJobs:
+    handler: server-aws-lambda.listJobs
+    events:
+      - http:
+          path: /api/jobs
+          method: get
+          cors: true
+  
+  downloadResults:
+    handler: server-aws-lambda.downloadResults
+    events:
+      - http:
+          path: /api/jobs/{jobId}/download
+          method: get
+          cors: true
+
+resources:
+  Resources:
+    JobsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:custom.tableName}
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        BillingMode: PAY_PER_REQUEST
+
+plugins:
+  - serverless-offline
